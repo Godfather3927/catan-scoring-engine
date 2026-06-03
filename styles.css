@@ -378,11 +378,23 @@ textarea:focus {
   font-size: 0.92rem;
 }
 
+.mini-rule-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
 .rule-table th,
-.rule-table td {
+.rule-table td,
+.mini-rule-table th,
+.mini-rule-table td {
   padding: 7px 6px;
   border-bottom: 1px solid var(--border);
   text-align: left;
+}
+
+.mini-rule-table td {
+  text-align: center;
 }
 
 .rule-table input {
@@ -447,8 +459,8 @@ textarea:focus {
 
 .player-summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(174px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
 }
 
 .player-card {
@@ -456,7 +468,7 @@ textarea:focus {
   border: 2px solid var(--player-accent, var(--brown));
   background: rgba(255, 248, 226, 0.86);
   border-radius: 12px;
-  padding: 12px;
+  padding: 10px;
   text-align: left;
 }
 
@@ -504,6 +516,60 @@ textarea:focus {
 .score-target {
   color: var(--ink-soft);
   font-size: 0.82rem;
+}
+
+.table-status-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.status-tile {
+  background: rgba(255, 248, 226, 0.78);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.status-tile strong {
+  display: block;
+  font-size: 1.45rem;
+  line-height: 1.1;
+}
+
+.status-tile.good {
+  border-color: rgba(52, 112, 74, 0.45);
+  background: rgba(52, 112, 74, 0.1);
+}
+
+.status-tile.bad {
+  border-color: rgba(156, 79, 29, 0.45);
+  background: rgba(156, 79, 29, 0.1);
+}
+
+.status-label {
+  color: var(--ink-soft);
+  display: block;
+  font-size: 0.72rem;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.mini-stat-row {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 8px;
+}
+
+.mini-stat-row span {
+  background: rgba(84, 47, 30, 0.08);
+  border-radius: 6px;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: bold;
+  padding: 4px;
+  text-align: center;
 }
 
 .river-badges {
@@ -692,6 +758,15 @@ textarea:focus {
   overflow-y: auto;
   padding: 18px;
   width: min(1050px, 100%);
+}
+
+.compact-modal {
+  width: min(520px, 100%);
+}
+
+.build-choice-grid {
+  display: grid;
+  gap: 8px;
 }
 
 .modal-head {

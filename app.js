@@ -12,6 +12,20 @@
   ];
   const ICONS = ["Helmet", "Ship", "Castle", "Dragon", "Wagon", "Wheat", "Sheep", "Ore", "Brick", "Lumber"];
   const WONDERS = ["Library", "Theater", "Monument", "Great Bridge I", "Great Bridge II", "Cathedral", "Great Wall"];
+  const KNIGHT_TIERS = [
+    { id: "regular", label: "Regular", strength: 1 },
+    { id: "strong", label: "Strong", strength: 2 },
+    { id: "mighty", label: "Mighty", strength: 3 }
+  ];
+  const KNIGHT_LOCATIONS = [
+    { id: "mainland", label: "Mainland" },
+    { id: "enchanted", label: "Enchanted Land" }
+  ];
+  const IMPROVEMENT_TRACKS = [
+    { id: "trade", label: "Trade", color: "Yellow" },
+    { id: "science", label: "Science", color: "Green" },
+    { id: "politics", label: "Politics", color: "Blue" }
+  ];
 
   const CATEGORIES = {
     settlements: { label: "Settlements Built", group: "Base CATAN", type: "count", points: 1, base: true },
@@ -128,6 +142,7 @@
   let undoStack = [];
   let redoStack = [];
   let openPlayerId = null;
+  let pendingBuildPrompt = null;
   let autosaveTimer = null;
 
   const app = document.getElementById("app");
@@ -391,8 +406,10 @@
         name: setupPlayer.name,
         color: setupPlayer.color,
         icon: setupPlayer.icon,
-        counts: Object.fromEntries(Object.keys(CATEGORIES).filter((key) => CATEGORIES[key].type === "count").map((key) => [key, 0])),
+        counts: Object.fromEntries(Object.keys(CATEGORIES).filter((key) => ["count", "threshold"].includes(CATEGORIES[key].type)).map((key) => [key, 0])),
         facts: { knights: 0, harborPoints: 0, coins: 0, baggageTrain: 1 },
+        knights: createKnightState(),
+        improvements: createImprovementState(),
         routes: [],
         wonder: null
       })),
@@ -489,11 +506,46 @@
     return game.players.find((player) => player.id === playerId);
   }
 
+  function createKnightState() {
+    return Object.fromEntries(KNIGHT_TIERS.map((tier) => [tier.id, {
+      mainland: { active: 0, inactive: 0 },
+      enchanted: { active: 0, inactive: 0 }
+    }]));
+  }
+
+  function createImprovementState() {
+    return Object.fromEntries(IMPROVEMENT_TRACKS.map((track) => [track.id, 0]));
+  }
+
+  function ensurePlayerState(player) {
+    player.counts = player.counts || {};
+    Object.keys(CATEGORIES).filter((key) => ["count", "threshold"].includes(CATEGORIES[key].type)).forEach((key) => {
+      if (!Number.isFinite(Number(player.counts[key]))) player.counts[key] = 0;
+    });
+    player.facts = player.facts || {};
+    if (!Number(player.facts.baggageTrain)) player.facts.baggageTrain = 1;
+    const knightState = createKnightState();
+    KNIGHT_TIERS.forEach((tier) => {
+      KNIGHT_LOCATIONS.forEach((location) => {
+        ["active", "inactive"].forEach((status) => {
+          const value = player.knights?.[tier.id]?.[location.id]?.[status];
+          knightState[tier.id][location.id][status] = Math.max(0, Number(value) || 0);
+        });
+      });
+    });
+    player.knights = knightState;
+    const improvementState = createImprovementState();
+    IMPROVEMENT_TRACKS.forEach((track) => {
+      improvementState[track.id] = Math.min(5, Math.max(0, Number(player.improvements?.[track.id]) || 0));
+    });
+    player.improvements = improvementState;
+    player.routes = player.routes || [];
+  }
+
   function normalizeLoadedGame() {
     if (!game) return;
     game.players.forEach((player) => {
-      player.facts = player.facts || {};
-      if (!Number(player.facts.baggageTrain)) player.facts.baggageTrain = 1;
+      ensurePlayerState(player);
     });
   }
 
@@ -503,6 +555,40 @@
 
   function bestRoute(player) {
     return player.routes.reduce((best, route) => Math.max(best, routeLength(route)), 0);
+  }
+
+  function knightStrength(player, locationId = "mainland", activeOnly = true) {
+    return KNIGHT_TIERS.reduce((total, tier) => {
+      const values = player.knights?.[tier.id]?.[locationId] || {};
+      const count = activeOnly ? values.active : (values.active || 0) + (values.inactive || 0);
+      return total + (Number(count) || 0) * tier.strength;
+    }, 0);
+  }
+
+  function playerKnightCount(player, locationId = "mainland", activeOnly = false) {
+    return KNIGHT_TIERS.reduce((total, tier) => {
+      const values = player.knights?.[tier.id]?.[locationId] || {};
+      return total + (Number(values.active) || 0) + (activeOnly ? 0 : Number(values.inactive) || 0);
+    }, 0);
+  }
+
+  function barbarianStatus() {
+    const cityStrength = game.players.reduce((total, player) => total + (Number(player.counts.cities) || 0), 0);
+    const knightDefense = game.players.reduce((total, player) => total + knightStrength(player, "mainland", true), 0);
+    const enchantedStrength = game.players.reduce((total, player) => total + knightStrength(player, "enchanted", true), 0);
+    return {
+      cityStrength,
+      knightDefense,
+      enchantedStrength,
+      margin: knightDefense - cityStrength
+    };
+  }
+
+  function longestRecordedRoad() {
+    const routes = game.players.map((player) => ({ player, value: bestRoute(player) })).filter((entry) => entry.value > 0);
+    if (!routes.length) return null;
+    const best = Math.max(...routes.map((entry) => entry.value));
+    return { value: best, players: routes.filter((entry) => entry.value === best).map((entry) => entry.player) };
   }
 
   function scoreBreakdown(player) {
@@ -565,6 +651,11 @@
 
   function scoreTotal(player) {
     return scoreBreakdown(player).reduce((total, part) => total + part.points, 0);
+  }
+
+  function citiesAndKnightsActive() {
+    return game.config.expansions.includes("cities-knights") ||
+      ["defenderVp", "progressCardVp", "merchant", "metropolisYellow", "metropolisGreen", "metropolisBlue"].some((key) => active(key));
   }
 
   function enchantedTreasurePoints(count) {
@@ -692,6 +783,8 @@
 
   function renderDashboard() {
     const winners = potentialWinners();
+    const invasion = barbarianStatus();
+    const roadLeader = longestRecordedRoad();
     const scoredRows = game.config.activeCategories.filter((key) => ["count", "threshold"].includes(CATEGORIES[key].type));
     const factRows = Object.entries(RAW_FACTS).filter(([key]) =>
       (key === "knights" && active("largestArmy")) ||
@@ -721,15 +814,44 @@
             </div>
           </div>`).join("") : ""}
         ${game.status === "completed" ? `<div class="winner-alert"><div><strong>Game Completed</strong><span>Confirmed winner: ${escapeHtml(playerById(game.winnerId)?.name || "Unknown")}. Scores remain editable.</span></div></div>` : ""}
+        <section class="table-status-grid" aria-label="Table status">
+          <div class="status-tile">
+            <span class="status-label">Cities</span>
+            <strong>${invasion.cityStrength}</strong>
+            <span class="muted">Barbarian strength</span>
+          </div>
+          <div class="status-tile ${invasion.margin >= 0 ? "good" : "bad"}">
+            <span class="status-label">Active Mainland Knights</span>
+            <strong>${invasion.knightDefense}</strong>
+            <span class="muted">${invasion.margin >= 0 ? `Defense leads by ${invasion.margin}` : `Defense trails by ${Math.abs(invasion.margin)}`}</span>
+          </div>
+          <div class="status-tile">
+            <span class="status-label">Enchanted Knights</span>
+            <strong>${invasion.enchantedStrength}</strong>
+            <span class="muted">Excluded from defense</span>
+          </div>
+          <div class="status-tile">
+            <span class="status-label">Longest Route</span>
+            <strong>${roadLeader ? roadLeader.value : "-"}</strong>
+            <span class="muted">${roadLeader ? escapeHtml(roadLeader.players.map((player) => player.name).join(", ")) : "No routes recorded"}</span>
+          </div>
+        </section>
         <div class="player-summary-grid">
           ${game.players.map((player) => {
             const color = colorInfo(player.color);
             const target = requiredTotal(player, game.config.target);
             const badges = riverBadges(player);
+            const activeMainland = knightStrength(player, "mainland", true);
+            const bestRoad = bestRoute(player);
             return `<button type="button" class="player-card" style="--player-accent:${color.css};--player-ink:${color.ink}" data-action="open-player" data-player="${player.id}">
               <span class="player-card-top"><span class="player-hex">${playerIconSvg(player)}</span><span><h3>${escapeHtml(player.name)}</h3><span class="muted">${escapeHtml(color.label)} / ${escapeHtml(player.icon)}</span></span></span>
               <span class="score-total">${scoreTotal(player)} VP</span>
               <span class="score-target">Target ${target}${game.config.requiresWonder ? ` + ${escapeHtml(wonderRequirementLabel(player))}` : ""}${active("oldBoot") && game.awards.oldBoot === player.id ? " (Old Boot)" : ""}</span>
+              <span class="mini-stat-row">
+                <span title="Cities">City ${Number(player.counts.cities) || 0}</span>
+                <span title="Active mainland knight strength">Knight ${activeMainland}</span>
+                <span title="Best recorded route">Road ${bestRoad || "-"}</span>
+              </span>
               ${badges.length ? `<span class="river-badges">${badges.map((badge) => `<span class="river-badge ${badge.kind}">${escapeHtml(badge.label)} ${badge.points > 0 ? "+" : ""}${badge.points} VP</span>`).join("")}</span>` : ""}
             </button>`;
           }).join("")}
@@ -790,12 +912,25 @@
 
   function counterHtml(kind, key, playerId, value, minValue = 0, maxValue = "") {
     const playerName = playerById(playerId)?.name || "Player";
-    const label = kind === "fact" ? RAW_FACTS[key].label : CATEGORIES[key].label;
+    const label = counterLabel(kind, key);
     return `<span class="counter">
       <button type="button" data-adjust="${kind}" data-key="${key}" data-player="${playerId}" data-amount="-1" aria-label="Decrease ${escapeHtml(playerName)} ${escapeHtml(label)}">-</button>
       <input type="number" min="${minValue}" ${maxValue ? `max="${maxValue}"` : ""} value="${value}" data-set="${kind}" data-key="${key}" data-player="${playerId}" aria-label="${escapeHtml(playerName)} ${escapeHtml(label)} count">
       <button type="button" data-adjust="${kind}" data-key="${key}" data-player="${playerId}" data-amount="1" aria-label="Increase ${escapeHtml(playerName)} ${escapeHtml(label)}">+</button>
     </span>`;
+  }
+
+  function counterLabel(kind, key) {
+    if (kind === "fact") return RAW_FACTS[key].label;
+    if (kind === "count") return CATEGORIES[key].label;
+    if (kind === "improvement") return `${IMPROVEMENT_TRACKS.find((track) => track.id === key)?.label || "Improvement"} level`;
+    if (kind === "knight") {
+      const [tierId, locationId, status] = key.split(":");
+      const tier = KNIGHT_TIERS.find((item) => item.id === tierId);
+      const location = KNIGHT_LOCATIONS.find((item) => item.id === locationId);
+      return `${tier?.label || "Knight"} ${location?.label || "location"} ${status}`;
+    }
+    return "Value";
   }
 
   function holderOptions(selectedId) {
@@ -882,6 +1017,10 @@
       modalRoot.innerHTML = "";
       return;
     }
+    if (pendingBuildPrompt) {
+      modalRoot.innerHTML = renderBuildLocationModal();
+      return;
+    }
     if (openPlayerId) {
       const player = playerById(openPlayerId);
       if (!player) {
@@ -918,6 +1057,8 @@
             <div class="fact-grid">
               ${Object.entries(RAW_FACTS).map(([key, definition]) => `<label class="field">${escapeHtml(definition.label)}${counterHtml("fact", key, player.id, player.facts[key], definition.min || 0, definition.max || "")}</label>`).join("")}
             </div>
+            ${citiesAndKnightsActive() ? renderKnightEditor(player) : ""}
+            ${citiesAndKnightsActive() ? renderImprovementEditor(player) : ""}
             ${active("wonder") ? renderWonderEditor(player) : ""}
           </section>
           <section class="panel">
@@ -925,6 +1066,48 @@
             <p class="muted">Road or ship = 1 length. A segment tagged with a camel = 2 length. Assign Longest Road from the suggestion after reviewing the board.</p>
             ${player.routes.length ? player.routes.map((route, index) => renderRoute(player, route, index)).join("") : `<p class="muted">No routes recorded yet.</p>`}
           </section>
+        </div>
+      </section>
+    </div>`;
+  }
+
+  function renderKnightEditor(player) {
+    return `<div class="section-title" style="margin-top:15px;"><h3>Cities & Knights Defense</h3><span class="muted">Mainland active strength: ${knightStrength(player, "mainland", true)}</span></div>
+      <table class="mini-rule-table">
+        <thead><tr><th>Knight</th><th>Mainland Active</th><th>Mainland Inactive</th><th>Enchanted Active</th><th>Enchanted Inactive</th></tr></thead>
+        <tbody>
+          ${KNIGHT_TIERS.map((tier) => `<tr>
+            <th>${escapeHtml(tier.label)} <span class="category-note">Strength ${tier.strength}</span></th>
+            ${KNIGHT_LOCATIONS.map((location) => ["active", "inactive"].map((status) => `<td>${counterHtml("knight", `${tier.id}:${location.id}:${status}`, player.id, player.knights[tier.id][location.id][status])}</td>`).join("")).join("")}
+          </tr>`).join("")}
+        </tbody>
+      </table>
+      <p class="muted">Only active mainland knights count against the barbarian invasion. Enchanted Land knights are tracked here but excluded.</p>`;
+  }
+
+  function renderImprovementEditor(player) {
+    return `<div class="section-title" style="margin-top:15px;"><h3>Improvement Tracks</h3></div>
+      <div class="fact-grid">
+        ${IMPROVEMENT_TRACKS.map((track) => `<label class="field">${escapeHtml(track.label)} (${escapeHtml(track.color)})
+          ${counterHtml("improvement", track.id, player.id, player.improvements[track.id], 0, 5)}
+        </label>`).join("")}
+      </div>`;
+  }
+
+  function renderBuildLocationModal() {
+    const player = playerById(pendingBuildPrompt.playerId);
+    const label = pendingBuildPrompt.key === "cities" ? "city" : "settlement";
+    return `<div class="modal-backdrop">
+      <section class="modal compact-modal" role="dialog" aria-modal="true">
+        <div class="modal-head"><h2>Where Was It Built?</h2><button class="ghost small" type="button" data-action="close-modal">Close</button></div>
+        <p class="muted">${escapeHtml(player.name)} built a ${escapeHtml(label)}. Choose any location bonuses that apply, or choose None.</p>
+        <div class="build-choice-grid">
+          <label class="check-card check-line"><input type="checkbox" id="buildNone" checked> None</label>
+          <label class="check-card check-line"><input type="checkbox" id="buildHarbor"> Harbor <span class="muted">adds harbor points</span></label>
+          <label class="check-card check-line"><input type="checkbox" id="buildRiver"> River <span class="muted">adds 1 coin</span></label>
+        </div>
+        <div class="modal-actions" style="margin-top:15px;">
+          <button class="primary" type="button" data-action="confirm-build-location">Record Build</button>
         </div>
       </section>
     </div>`;
@@ -1015,42 +1198,90 @@
     });
   }
 
+  function counterValue(player, kind, key) {
+    if (kind === "fact") return Number(player.facts[key]) || 0;
+    if (kind === "count") return Number(player.counts[key]) || 0;
+    if (kind === "improvement") return Number(player.improvements[key]) || 0;
+    if (kind === "knight") {
+      const [tier, location, status] = key.split(":");
+      return Number(player.knights[tier][location][status]) || 0;
+    }
+    return 0;
+  }
+
+  function setCounterValue(player, kind, key, value) {
+    if (kind === "fact") player.facts[key] = value;
+    if (kind === "count") player.counts[key] = value;
+    if (kind === "improvement") player.improvements[key] = value;
+    if (kind === "knight") {
+      const [tier, location, status] = key.split(":");
+      player.knights[tier][location][status] = value;
+    }
+  }
+
+  function counterBounds(kind, key) {
+    if (kind === "fact") return { minimum: RAW_FACTS[key].min || 0, maximum: RAW_FACTS[key].max || Infinity };
+    if (kind === "improvement") return { minimum: 0, maximum: 5 };
+    return { minimum: 0, maximum: Infinity };
+  }
+
   function updateValue(kind, key, playerId, value) {
     const player = playerById(playerId);
-    const definition = kind === "fact" ? RAW_FACTS[key] : CATEGORIES[key];
-    const minimum = definition.min || 0;
-    const maximum = definition.max || Infinity;
+    const { minimum, maximum } = counterBounds(kind, key);
     const safeValue = Math.min(maximum, Math.max(minimum, Number(value) || minimum));
-    const oldValue = kind === "fact" ? player.facts[key] : player.counts[key];
+    const oldValue = counterValue(player, kind, key);
     if (safeValue === oldValue) return;
-    const label = kind === "fact" ? RAW_FACTS[key].label : CATEGORIES[key].label;
+    const label = counterLabel(kind, key);
     commit(`${player.name} changed ${label} from ${oldValue} to ${safeValue}.`, () => {
-      if (kind === "fact") player.facts[key] = safeValue;
-      else player.counts[key] = safeValue;
+      setCounterValue(player, kind, key, safeValue);
     });
   }
 
   function updateValueByStep(kind, key, playerId, amount) {
     const player = playerById(playerId);
+    if (kind === "count" && ["settlements", "cities"].includes(key) && amount > 0) {
+      pendingBuildPrompt = { key, playerId };
+      renderModal();
+      return;
+    }
     if (kind === "count" && key === "deliveredGoods" && amount > 0) {
       deliverGood(player);
       return;
     }
-    const definition = kind === "fact" ? RAW_FACTS[key] : CATEGORIES[key];
-    const minimum = definition.min || 0;
-    const maximum = definition.max || Infinity;
-    const current = kind === "fact" ? player.facts[key] : player.counts[key];
+    const { minimum, maximum } = counterBounds(kind, key);
+    const current = counterValue(player, kind, key);
     const next = Math.min(maximum, Math.max(minimum, current + amount));
     if (next === current) return;
     const copy = kind === "fact" ? FACT_LOG_COPY[key] : COUNT_LOG_COPY[key];
     const phrase = amount > 0 ? copy?.plus : copy?.minus;
-    const fallbackLabel = kind === "fact" ? RAW_FACTS[key].label : CATEGORIES[key].label;
+    const fallbackLabel = counterLabel(kind, key);
     const description = phrase
       ? `${player.name} ${phrase}.`
       : `${player.name} ${amount > 0 ? "increased" : "decreased"} ${fallbackLabel}.`;
     commit(description, () => {
-      if (kind === "fact") player.facts[key] = next;
-      else player.counts[key] = next;
+      setCounterValue(player, kind, key, next);
+    });
+  }
+
+  function applyBuildLocation() {
+    if (!pendingBuildPrompt) return;
+    const player = playerById(pendingBuildPrompt.playerId);
+    const key = pendingBuildPrompt.key;
+    const none = document.getElementById("buildNone")?.checked;
+    const harbor = !none && document.getElementById("buildHarbor")?.checked;
+    const river = !none && document.getElementById("buildRiver")?.checked;
+    const label = key === "cities" ? "city" : "settlement";
+    const harborPoints = harbor ? (key === "cities" ? 2 : 1) : 0;
+    const coins = river ? 1 : 0;
+    const notes = [
+      harbor ? `${harborPoints} harbor point${harborPoints === 1 ? "" : "s"}` : "",
+      river ? "1 river coin" : ""
+    ].filter(Boolean);
+    pendingBuildPrompt = null;
+    commit(`${player.name} built a ${label}${notes.length ? ` and gained ${notes.join(" and ")}` : ""}.`, () => {
+      player.counts[key] = (Number(player.counts[key]) || 0) + 1;
+      player.facts.harborPoints = (Number(player.facts.harborPoints) || 0) + harborPoints;
+      player.facts.coins = (Number(player.facts.coins) || 0) + coins;
     });
   }
 
@@ -1134,9 +1365,15 @@
       renderModal();
     }
     if (action === "close-modal") {
+      if (pendingBuildPrompt) {
+        pendingBuildPrompt = null;
+        renderModal();
+        return;
+      }
       openPlayerId = null;
       modalRoot.innerHTML = "";
     }
+    if (action === "confirm-build-location") applyBuildLocation();
     if (target.dataset.adjust) {
       updateValueByStep(target.dataset.adjust, target.dataset.key, target.dataset.player, Number(target.dataset.amount));
     }
@@ -1235,6 +1472,12 @@
     const target = event.target;
     if (screen === "setup" && (target.matches("[data-expansion]") || target.id === "setupPlayerCount")) {
       collectSetupDraft();
+      if (target.matches("[data-expansion]") && target.checked) {
+        const expansion = EXPANSIONS.find((item) => item.id === target.dataset.expansion);
+        const selected = new Set(setupDraft.scenarios);
+        expansion.scenarios.forEach((scenario) => selected.add(scenario[0]));
+        setupDraft.scenarios = Array.from(selected);
+      }
       if (target.matches("[data-expansion]") && !target.checked) {
         const expansion = EXPANSIONS.find((item) => item.id === target.dataset.expansion);
         setupDraft.scenarios = setupDraft.scenarios.filter((scenario) => !expansion.scenarios.some((entry) => entry[0] === scenario));
@@ -1249,6 +1492,16 @@
     }
     if (target.dataset.set) {
       updateValue(target.dataset.set, target.dataset.key, target.dataset.player, target.value);
+    }
+    if (target.id === "buildNone" && target.checked) {
+      document.getElementById("buildHarbor").checked = false;
+      document.getElementById("buildRiver").checked = false;
+    }
+    if ((target.id === "buildHarbor" || target.id === "buildRiver") && target.checked) {
+      document.getElementById("buildNone").checked = false;
+    }
+    if ((target.id === "buildHarbor" || target.id === "buildRiver") && !document.getElementById("buildHarbor").checked && !document.getElementById("buildRiver").checked) {
+      document.getElementById("buildNone").checked = true;
     }
     if (target.dataset.award) assignAward(target.dataset.award, target.value);
     if (target.dataset.metropolis) {
