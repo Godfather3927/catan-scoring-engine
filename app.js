@@ -696,8 +696,20 @@
     return game.players.map((player) => ({ player, result: victoryStatus(player) })).filter((entry) => entry.result.qualifies);
   }
 
+  function currentPlayerModalScrollTop() {
+    const modal = openPlayerId ? modalRoot.querySelector(".modal") : null;
+    return modal ? modal.scrollTop : null;
+  }
+
+  function restorePlayerModalScrollTop(scrollTop) {
+    if (scrollTop == null) return;
+    const modal = modalRoot.querySelector(".modal");
+    if (modal) modal.scrollTop = scrollTop;
+  }
+
   function commit(description, mutator) {
     const before = gameCore();
+    const modalScrollTop = currentPlayerModalScrollTop();
     mutator();
     const after = gameCore();
     if (JSON.stringify(before) === JSON.stringify(after)) return;
@@ -708,6 +720,7 @@
     game.updatedAt = entry.timestamp;
     saveGame();
     render();
+    restorePlayerModalScrollTop(modalScrollTop);
   }
 
   function gameCore() {
@@ -731,21 +744,25 @@
   function undo() {
     const action = undoStack.pop();
     if (!action) return;
+    const modalScrollTop = currentPlayerModalScrollTop();
     redoStack.push(action);
     restoreCore(action.before);
     game.history.push({ timestamp: new Date().toISOString(), description: `Undo: ${action.description}` });
     saveGame();
     render();
+    restorePlayerModalScrollTop(modalScrollTop);
   }
 
   function redo() {
     const action = redoStack.pop();
     if (!action) return;
+    const modalScrollTop = currentPlayerModalScrollTop();
     undoStack.push(action);
     restoreCore(action.after);
     game.history.push({ timestamp: new Date().toISOString(), description: `Redo: ${action.description}` });
     saveGame();
     render();
+    restorePlayerModalScrollTop(modalScrollTop);
   }
 
   function saveGame(message) {
