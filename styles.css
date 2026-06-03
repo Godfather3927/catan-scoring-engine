@@ -384,6 +384,35 @@ textarea:focus {
   font-size: 0.82rem;
 }
 
+.scorecard-scroll-wrap {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 8px;
+  width: 100%;
+}
+
+.scorecard-scroll-wrap:focus {
+  outline: 2px solid rgba(34, 102, 156, 0.36);
+  outline-offset: 2px;
+}
+
+.knight-table {
+  min-width: 830px;
+}
+
+.knight-table th,
+.knight-table td {
+  white-space: nowrap;
+}
+
+.knight-table th:first-child {
+  min-width: 88px;
+}
+
+.knight-table td {
+  min-width: 170px;
+}
+
 .rule-table th,
 .rule-table td,
 .mini-rule-table th,

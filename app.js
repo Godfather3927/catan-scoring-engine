@@ -1090,15 +1090,17 @@
 
   function renderKnightEditor(player) {
     return `<div class="section-title" style="margin-top:15px;"><h3>Cities & Knights Defense</h3><span class="muted">Mainland active strength: ${knightStrength(player, "mainland", true)}</span></div>
-      <table class="mini-rule-table">
-        <thead><tr><th>Knight</th><th>Mainland Active</th><th>Mainland Inactive</th><th>Enchanted Active</th><th>Enchanted Inactive</th></tr></thead>
-        <tbody>
-          ${KNIGHT_TIERS.map((tier) => `<tr>
-            <th>${escapeHtml(tier.label)} <span class="category-note">Strength ${tier.strength}</span></th>
-            ${KNIGHT_LOCATIONS.map((location) => ["active", "inactive"].map((status) => `<td>${counterHtml("knight", `${tier.id}:${location.id}:${status}`, player.id, player.knights[tier.id][location.id][status])}</td>`).join("")).join("")}
-          </tr>`).join("")}
-        </tbody>
-      </table>
+      <div class="scorecard-scroll-wrap" tabindex="0" aria-label="Cities and Knights defense tracker">
+        <table class="mini-rule-table knight-table">
+          <thead><tr><th>Knight</th><th>Mainland Active</th><th>Mainland Inactive</th><th>Enchanted Active</th><th>Enchanted Inactive</th></tr></thead>
+          <tbody>
+            ${KNIGHT_TIERS.map((tier) => `<tr>
+              <th>${escapeHtml(tier.label)} <span class="category-note">Strength ${tier.strength}</span></th>
+              ${KNIGHT_LOCATIONS.map((location) => ["active", "inactive"].map((status) => `<td>${counterHtml("knight", `${tier.id}:${location.id}:${status}`, player.id, player.knights[tier.id][location.id][status])}</td>`).join("")).join("")}
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
       <p class="muted">Only active mainland knights count against the barbarian invasion. Enchanted Land knights are tracked here but excluded.</p>`;
   }
 
